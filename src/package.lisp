@@ -16,6 +16,8 @@
    #:chat-reasoning-item-p
    #:family-private-item-p
    #:function-call-item-p
+   #:item-role
+   #:message-item-p
    #:native-compaction-item-canonicalize
    #:native-compaction-item-p
    #:reasoning-item-p

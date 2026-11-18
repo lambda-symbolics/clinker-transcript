@@ -56,6 +56,19 @@
                                  :test #'string=)))))
        t))
 
+(defun message-item-p (item)
+  "Return true when ITEM is a Responses message."
+  (and (json-object-p item)
+       (equal (json-get item "type") "message")))
+
+(defun item-role (item)
+  "Return ITEM's role as :USER, :ASSISTANT, :DEVELOPER, :SYSTEM or :TOOL, or NIL when it carries none of them."
+  (and (json-object-p item)
+       (let ((role (json-get item "role")))
+         (and (stringp role)
+              (find role '(:user :assistant :developer :system :tool)
+                    :test (lambda (name keyword) (string= name (string-downcase keyword))))))))
+
 (defun function-call-item-p (item)
   "Return true when ITEM is a Responses function call."
   (and (json-object-p item)

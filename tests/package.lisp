@@ -10,6 +10,8 @@
                 #:chat-reasoning-item-p
                 #:family-private-item-p
                 #:function-call-item-p
+                #:item-role
+                #:message-item-p
                 #:projection-validate-function-call
                 #:native-compaction-item-canonicalize
                 #:native-compaction-item-p
