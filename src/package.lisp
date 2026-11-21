@@ -48,6 +48,7 @@
    #:items-for-family
    ;; call/output reconciliation
    #:function-call-output-item-p
+   #:normalize-call-identifiers
    #:validate-function-call
    #:projection-validate-function-call
    #:use-output

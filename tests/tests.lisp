@@ -137,6 +137,7 @@
   (test-projection-transform-alias-boundaries)
   (test-projection-transform-correlation-boundaries)
   (test-projection-transform-duplicate-roots)
+  (test-call-identifier-normalization)
   (test-reconciliation-order)
   (test-reconciliation-validation)
   (test-reconciliation-recovery)
