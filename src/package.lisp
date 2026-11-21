@@ -14,6 +14,7 @@
    ;; item predicates
    #:backend-search-call-item-p
    #:chat-reasoning-item-p
+   #:encrypted-reasoning-item-p
    #:family-private-item-p
    #:function-call-item-p
    #:item-role
@@ -27,6 +28,7 @@
    #:input-image-item
    #:input-text-item
    #:item-assistant-text
+   #:item-text
    #:user-message-item
    ;; ordered projection and metadata
    #:projection
