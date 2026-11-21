@@ -70,6 +70,64 @@ returning. Never publish repairs or change the source projection."
   "Return a fresh chronological list of PLAN's required shared item references."
   (copy-list (compaction-plan--items plan)))
 
+(defun compaction-plan-retained-start (plan)
+  "Return the source index of PLAN's earliest retained item."
+  (compaction-plan--start plan))
+
+(defun partition-compaction (projection &key maximum-size maximum-user-turns
+                                          measure barrier-p pinned-p repaired-output-p)
+  "Return summary items, a tail projection, and a carry plan for PROJECTION.
+
+MEASURE returns the size of an item. BARRIER-P excludes an item and earlier
+items from the ordinary bounded suffix. PINNED-P identifies the latest item
+that must be retained even if outside that suffix. The suffix is expanded to
+preserve correlated groups. Both projections retain shared item identities and
+metadata. No repair outputs are generated."
+  (check-type maximum-size (integer 0 *))
+  (check-type maximum-user-turns (integer 0 *))
+  (check-type measure function)
+  (check-type barrier-p function)
+  (check-type pinned-p function)
+  (let* ((source (projection-items projection))
+         (start  (length source))
+         (size   0)
+         (turns  0))
+    (loop for item in (reverse source)
+          for index downfrom (1- (length source))
+          for item-size = (funcall measure item)
+          do (check-type item-size (integer 0 *))
+             (when (or (funcall barrier-p item)
+                       (> (+ size item-size) maximum-size)
+                       (and (eq (item-role item) ':user)
+                            (>= turns maximum-user-turns)))
+               (return))
+             (incf size item-size)
+             (when (eq (item-role item) ':user) (incf turns))
+             (setf start index))
+    (let* ((suffix-plan (make-compaction-plan projection
+                                             :cutoff            start
+                                             :repaired-output-p repaired-output-p))
+           (suffix      (compaction-plan-items suffix-plan))
+           (selected    (make-hash-table :test #'eq))
+           (pinned      (find-if pinned-p source :from-end t)))
+      (dolist (item suffix) (setf (gethash item selected) t))
+      (let* ((tail            (if (and pinned (not (gethash pinned selected)))
+                                  (cons pinned suffix) suffix))
+             (summary         (progn
+                                (when pinned (setf (gethash pinned selected) t))
+                                (remove-if (lambda (item) (gethash item selected)) source)))
+             (tail-projection (make-projection :items tail)))
+        (setf (projection--state tail-projection)
+              (projection--make-state
+               (projection-state-items (projection--state tail-projection))
+               (compaction--copy-metadata
+                (projection-state-metadata (projection--state projection)) tail t)
+               (projection-state-calls (projection--state tail-projection))))
+        (values summary tail-projection
+                (make-compaction-plan tail-projection
+                                      :cutoff            0
+                                      :repaired-output-p repaired-output-p))))))
+
 (defun compaction-plan-unresolved-calls (plan)
   "Return a fresh list of shared calls lacking outputs at PLAN's cutoff."
   (copy-list (compaction-plan--unresolved-calls plan)))

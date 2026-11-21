@@ -145,5 +145,6 @@
   (test-compaction-failures)
   (test-compaction-privacy-and-purity)
   (test-compaction-large-call-group)
+  (test-compaction-partition)
   (format t "~&~D clinker-transcript assertions passed.~%" *assertions*)
   t)

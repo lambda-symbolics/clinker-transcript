@@ -335,6 +335,7 @@
           (gethash first (projection-metadata-table source ':nil)) nil
           (gethash first (projection-metadata-table source "extra")) annotation
           (gethash first (projection-metadata-table source "alias")) annotation)
+    (setf (gethash third (projection-metadata-table source ':dropped)) :marker)
     (multiple-value-bind (target remap changes)
         (projection-transform
          source :lineage lineage
@@ -379,6 +380,8 @@
         (projection-lineage-replace lineage (gethash third remap) :drop)
         (let ((next (projection-transform source :lineage lineage)))
           (check (= (length (projection-items next)) 2) "drop resolves through original identity")
+          (check (zerop (hash-table-count (projection-metadata-table next ':dropped)))
+                 "dropped roots have no metadata in the transformed projection")
           (check (string= (json-get (aref (json-get (second (projection-items next)) "content") 0)
                                     "text")
                          "replacement")

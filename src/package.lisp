@@ -65,6 +65,8 @@
    #:compaction-plan
    #:make-compaction-plan
    #:compaction-plan-cutoff
+   #:compaction-plan-retained-start
+   #:partition-compaction
    #:compaction-plan-items
    #:compaction-plan-unresolved-calls
    #:compaction-plan-projection))
