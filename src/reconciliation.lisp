@@ -44,6 +44,84 @@ repairs, then materializes a replacement projection."))
   (and (json-object-p item)
        (equal (json-get item "type") "function_call_output")))
 
+(defun normalize-call-identifiers (items &key occupied-p conflicting-call-p)
+  "Normalize call identifiers in the finite sequence ITEMS in place.
+
+OCCUPIED-P tests identifiers already named by the host. CONFLICTING-CALL-P
+recognizes incoming calls that conflict with host history; a host may allow an
+existing request-local call to be promoted without renaming it. Both callbacks
+are read-only. The caller supplies exclusion against concurrent history changes.
+Reserve all original call and reference identifiers before assigning suffixes,
+starting at -2. Reject repeated call objects and ambiguous references before
+mutation. Return an equal hash table mapping each rewritten original identifier
+to its last replacement. No item is changed until all planning succeeds."
+  (projection--validate-items items)
+  (let ((provider-identifiers (make-hash-table :test #'equal))
+        (reserved-identifiers (make-hash-table :test #'equal))
+        (call-counts          (make-hash-table :test #'equal))
+        (call-objects         (make-hash-table :test #'eq))
+        (mapping              (make-hash-table :test #'equal))
+        (rewrites             nil))
+    (labels ((identifier (item)
+               (when (json-object-p item) (json-get item "call_id")))
+
+             (available-p (candidate)
+               (and (not (gethash candidate provider-identifiers))
+                    (not (gethash candidate reserved-identifiers))
+                    (not (and occupied-p (funcall occupied-p candidate)))))
+
+             (unused-identifier (call-id)
+               (if (available-p call-id)
+                   call-id
+                   (loop for suffix from 2
+                         for candidate = (format nil "~A-~D" call-id suffix)
+                         when (available-p candidate) return candidate))))
+      (map nil
+           (lambda (item)
+             (let ((call-id (identifier item)))
+               (when (non-empty-string-p call-id)
+                 (setf (gethash call-id provider-identifiers) t)
+                 (when (function-call-item-p item)
+                   (when (gethash item call-objects)
+                     (error 'reconciliation-error :reason ':repeated-call-object
+                            :item item :call-id call-id))
+                   (setf (gethash item call-objects) t)
+                   (incf (gethash call-id call-counts 0))))))
+           items)
+      (map nil
+           (lambda (item)
+             (let ((call-id (identifier item)))
+               (when (and (non-empty-string-p call-id)
+                          (not (function-call-item-p item))
+                          (> (gethash call-id call-counts 0) 1))
+                 (error 'reconciliation-error :reason ':ambiguous-call-reference
+                        :item item :call-id call-id))))
+           items)
+      (map nil
+           (lambda (item)
+             (let ((call-id (identifier item)))
+               (when (and (non-empty-string-p call-id) (function-call-item-p item))
+                 (let ((replacement
+                         (when (or (gethash call-id reserved-identifiers)
+                                   (and conflicting-call-p (funcall conflicting-call-p item)))
+                           (unused-identifier call-id))))
+                   (setf (gethash (or replacement call-id) reserved-identifiers) t)
+                   (when replacement
+                     (setf (gethash call-id mapping) replacement)
+                     (push (cons item replacement) rewrites))))))
+           items)
+      (map nil
+           (lambda (item)
+             (let* ((call-id     (identifier item))
+                    (replacement (and (non-empty-string-p call-id)
+                                      (not (function-call-item-p item))
+                                      (gethash call-id mapping))))
+               (when replacement (push (cons item replacement) rewrites))))
+           items)
+      (dolist (rewrite (nreverse rewrites))
+        (setf (gethash "call_id" (first rewrite)) (rest rewrite))))
+    mapping))
+
 (defun validate-function-call (item &key preceding-items)
   "Return ITEM after rejecting an absent or repeated function-call identifier.
 

@@ -1,5 +1,74 @@
 (in-package #:clinker-transcript/tests)
 
+(defun test-call-identifier-normalization ()
+  "Test ingress renaming, reservation, reference association and atomic refusal."
+  (flet ((call (identifier)
+           (json-object "type" "function_call" "call_id" identifier))
+
+         (identifiers (items)
+           (map 'list (lambda (item) (json-get item "call_id")) items)))
+    (let* ((batch   (list (call "repeat") (call "repeat") (call "repeat") (call "repeat-2")))
+           (mapping (clinker-transcript:normalize-call-identifiers batch)))
+      (check (equal (identifiers batch) '("repeat" "repeat-3" "repeat-4" "repeat-2"))
+             "repeated calls reserve originals and start suffixes at two")
+      (check (equal (gethash "repeat" mapping) "repeat-4")
+             "the map records the last replacement for each original"))
+    (let* ((first       (call "pair"))
+           (second      (call "pair-2"))
+           (output      (function-call-output-item "pair" "one"))
+           (reservation (json-object "type" "other" "call_id" "pair-3"))
+           (batch       (vector first second output reservation)))
+      (clinker-transcript:normalize-call-identifiers
+       batch :occupied-p   (lambda (identifier) (equal identifier "pair-4"))
+       :conflicting-call-p (lambda (item) (eq item first)))
+      (check (equal (identifiers batch) '("pair-5" "pair-2" "pair-5" "pair-3"))
+             "host occupancy, original calls and arbitrary references reserve suffixes"))
+    (let* ((batch  (list (call "new") (json-object "call_id" "") (json-object "type" "reasoning")))
+           (before (mapcar #'json-encode batch)))
+      (check (zerop (hash-table-count (clinker-transcript:normalize-call-identifiers batch)))
+             "an unconflicted batch needs no mapping")
+      (check (equal before (mapcar #'json-encode batch)) "unconflicted items are unchanged"))
+    (dolist (order '(:batched :interleaved))
+      (let* ((first         (call "ambiguous"))
+             (second        (call "ambiguous"))
+             (first-output  (function-call-output-item "ambiguous" "one"))
+             (second-output (function-call-output-item "ambiguous" "two"))
+             (batch         (cons (call "pair")
+                                  (if (eq order ':batched)
+                                      (list first second first-output second-output)
+                                      (list first first-output second second-output))))
+             (before        (mapcar #'json-encode batch)))
+        (check (handler-case
+                   (progn (clinker-transcript:normalize-call-identifiers
+                           batch :conflicting-call-p (constantly t)) nil)
+                 (reconciliation-error (condition)
+                   (and (eq (projection-error-reason condition) ':ambiguous-call-reference)
+                        (equal (reconciliation-error-call-id condition) "ambiguous"))))
+               "ambiguous references are refused in either ordering")
+        (check (equal before (mapcar #'json-encode batch))
+               "ambiguous references are refused before any rewrite")))
+    (let* ((shared (call "aliased")) (batch (list shared shared)))
+      (check (handler-case
+                 (progn (clinker-transcript:normalize-call-identifiers batch) nil)
+               (reconciliation-error (condition)
+                 (eq (projection-error-reason condition) ':repeated-call-object)))
+             "one call object cannot represent distinct occurrences")
+      (check (equal (json-get shared "call_id") "aliased")
+             "repeated object refusal does not mutate the call"))
+    (let* ((batch  (list (call "collision") (call "later")))
+           (before (mapcar #'json-encode batch)))
+      (check (handler-case
+                 (progn (clinker-transcript:normalize-call-identifiers
+                         batch :conflicting-call-p
+                         (lambda (item)
+                           (if (equal (json-get item "call_id") "later")
+                               (error 'reconciliation-error :reason ':host-refusal)
+                               t))) nil)
+               (reconciliation-error () t))
+             "a later callback failure aborts planning")
+      (check (equal before (mapcar #'json-encode batch))
+             "callback failure after planned rewrites does not mutate the batch"))))
+
 (defun test-projection-storage ()
   "Test ordered append, detached snapshots, replacement and metadata pruning."
   (let* ((first      (user-message-item "first"))
@@ -266,6 +335,7 @@
           (gethash first (projection-metadata-table source ':nil)) nil
           (gethash first (projection-metadata-table source "extra")) annotation
           (gethash first (projection-metadata-table source "alias")) annotation)
+    (setf (gethash third (projection-metadata-table source ':dropped)) :marker)
     (multiple-value-bind (target remap changes)
         (projection-transform
          source :lineage lineage
@@ -310,6 +380,8 @@
         (projection-lineage-replace lineage (gethash third remap) :drop)
         (let ((next (projection-transform source :lineage lineage)))
           (check (= (length (projection-items next)) 2) "drop resolves through original identity")
+          (check (zerop (hash-table-count (projection-metadata-table next ':dropped)))
+                 "dropped roots have no metadata in the transformed projection")
           (check (string= (json-get (aref (json-get (second (projection-items next)) "content") 0)
                                     "text")
                          "replacement")

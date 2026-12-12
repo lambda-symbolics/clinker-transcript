@@ -14,6 +14,7 @@
    ;; item predicates
    #:backend-search-call-item-p
    #:chat-reasoning-item-p
+   #:encrypted-reasoning-item-p
    #:family-private-item-p
    #:function-call-item-p
    #:item-role
@@ -27,6 +28,7 @@
    #:input-image-item
    #:input-text-item
    #:item-assistant-text
+   #:item-text
    #:user-message-item
    ;; ordered projection and metadata
    #:projection
@@ -46,6 +48,7 @@
    #:items-for-family
    ;; call/output reconciliation
    #:function-call-output-item-p
+   #:normalize-call-identifiers
    #:validate-function-call
    #:projection-validate-function-call
    #:use-output
@@ -62,6 +65,8 @@
    #:compaction-plan
    #:make-compaction-plan
    #:compaction-plan-cutoff
+   #:compaction-plan-retained-start
+   #:partition-compaction
    #:compaction-plan-items
    #:compaction-plan-unresolved-calls
    #:compaction-plan-projection))

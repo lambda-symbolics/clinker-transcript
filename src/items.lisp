@@ -8,6 +8,11 @@
        (string= (or (json-get item "type") "") "reasoning")
        t))
 
+(defun encrypted-reasoning-item-p (item)
+  "Return true for a Responses reasoning item with nonblank encrypted content."
+  (and (reasoning-item-p item)
+       (non-empty-string-p (json-get item "encrypted_content"))))
+
 (defun chat-reasoning-item-p (item)
   "Return true when ITEM carries Chat Completions thinking content."
   (and (json-object-p item)
@@ -126,6 +131,21 @@ IMAGE-URL is usually a base64 data URL; DETAIL is \"high\", \"low\", or \"auto\"
    "type" "function_call_output"
    "call_id" call-id
    "output" output))
+
+(defun item-text (item)
+  "Return ITEM's content or output text, joining text parts with newlines."
+  (let ((content (or (json-get item "content") (json-get item "output"))))
+    (typecase content
+      (string
+       content)
+      (vector
+       (format nil "~{~A~^~%~}"
+               (loop for part across content
+                     for text = (and (json-object-p part) (json-get part "text"))
+                     when (stringp text)
+                       collect text)))
+      (otherwise
+       ""))))
 
 (defun item-assistant-text (item)
   "Return the visible assistant text in provider response ITEM, when present."

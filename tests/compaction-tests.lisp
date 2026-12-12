@@ -228,3 +228,42 @@
           do (check (equal (json-get call "call_id") (json-get output "call_id"))
                     "large group output is correlated in call order"))
     (check (equal (projection-items source) calls) "large compaction does not publish repairs")))
+
+(defun test-compaction-partition ()
+  "Exercise bounded partitioning, group closure, pinning, and metadata."
+  (let* ((old        (user-message-item "old"))
+         (checkpoint (user-message-item "checkpoint"))
+         (pinned     (user-message-item "large user"))
+         (private    (json-object "type" "reasoning" "encrypted_content" "opaque"))
+         (call       (compaction-test-call "partition"))
+         (output     (function-call-output-item "partition" "done"))
+         (source     (make-projection :items (list old checkpoint pinned private call output))))
+    (setf (gethash pinned (projection-metadata-table source :example)) nil
+          (gethash call (projection-metadata-table source :example)) :call)
+    (multiple-value-bind (summary tail plan)
+        (clinker-transcript:partition-compaction
+         source :maximum-size 1 :maximum-user-turns 2
+         :measure   (lambda (item) (if (eq item pinned) 100 1))
+         :barrier-p (lambda (item) (eq item checkpoint))
+         :pinned-p  (lambda (item) (eq item pinned)))
+      (check (equal summary (list old checkpoint)) "only unretained source is summarized")
+      (check (equal (projection-items tail) (list pinned private call output))
+             "group closure and oversized pinned user are retained")
+      (check (equal (compaction-plan-items plan) (projection-items tail))
+             "carry plan includes tail without generating output")
+      (check (nth-value 1 (gethash pinned (projection-metadata-table tail :example)))
+             "explicit NIL metadata survives")
+      (check (eq (gethash call (projection-metadata-table tail :example)) :call)
+             "group metadata survives"))
+    (check (= 3 (clinker-transcript:compaction-plan-retained-start
+                 (make-compaction-plan source :cutoff 5)))
+           "public retained-start reports group boundary"))
+  (let* ((first  (copy-seq "same"))
+         (second (copy-seq "same"))
+         (source (make-projection :items (list first second))))
+    (multiple-value-bind (summary tail)
+        (clinker-transcript:partition-compaction
+         source :maximum-size 1 :maximum-user-turns 1
+         :measure (constantly 1) :barrier-p (constantly nil) :pinned-p (constantly nil))
+      (check (and (eq (first summary) first) (eq (first (projection-items tail)) second))
+             "equal non-EQ items are selected by identity"))))
