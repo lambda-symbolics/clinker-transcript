@@ -50,9 +50,11 @@ returning. Never publish repairs or change the source projection."
          (cutoff (if (null cutoff) length cutoff)))
     (unless (and (integerp cutoff) (<= 0 cutoff length))
       (error 'projection-error :reason ':invalid-cutoff :item cutoff))
-    (reconcile-items source :repaired-output-p repaired-output-p)
-    (let* ((prefix-plan (reconcile-items (subseq source 0 cutoff)
-                                         :repaired-output-p repaired-output-p))
+    (let* ((full-plan   (reconcile-items source :repaired-output-p repaired-output-p))
+           (prefix-plan (if (= cutoff length)
+                            full-plan
+                            (reconcile-items (subseq source 0 cutoff)
+                                             :repaired-output-p repaired-output-p)))
            (unresolved  (mapcar #'missing-output-repair-call
                                 (reconciliation-repairs prefix-plan)))
            (start       (compaction--retained-start source cutoff unresolved)))

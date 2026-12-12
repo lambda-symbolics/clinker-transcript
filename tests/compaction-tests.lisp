@@ -13,6 +13,19 @@
 
 (defun test-compaction-cutoff ()
   "Exercise cutoff calls, parallel groups, context closure and truthful outputs."
+  (let* ((missing (compaction-test-call "pending"))
+         (items   (list (compaction-test-call "done")
+                        (function-call-output-item "done" "repair")
+                        (function-call-output-item "done" "late") missing))
+         (source  (make-projection :items items)))
+    (dolist (cutoff (list nil (length items)))
+      (let* ((checks 0)
+             (plan   (make-compaction-plan source :cutoff cutoff :repaired-output-p
+                                           (lambda (item)
+                                             (incf checks)
+                                             (eq item (second items))))))
+        (check (and (= checks 1) (equal (compaction-plan-unresolved-calls plan) (list missing)))
+               "a full cutoff checks each repair once and records unresolved calls"))))
   (let* ((old           (user-message-item "old"))
          (private       (json-object "type" "reasoning" "encrypted_content" "opaque"))
          (first         (compaction-test-call "a"))
