@@ -279,13 +279,14 @@ not inferred: the host must explicitly choose their metadata policy.
 Validate source and result correlations without executing repairs. Existing
 missing or orphan outputs are tolerated; transformations may remove whole
 exchanges but must not introduce a missing output or orphan an existing output.
-Repeated EQ source roots signal PROJECTION-ERROR (:DUPLICATE-TRANSFORM-ROOT),
+Repeated EQ source or result roots signal PROJECTION-ERROR (:DUPLICATE-TRANSFORM-ROOT),
 since identity-keyed remaps and metadata cannot represent separate occurrences.
 Callbacks must not mutate source objects, opaque metadata or LINEAGE."
   (when (and metadata-copier-supplied-p (not (functionp metadata-value-function)))
     (error 'projection-error :reason ':invalid-metadata-copier :item metadata-value-function))
   (let* ((items           (projection-items source))
          (remap           (make-hash-table :test #'eq))
+         (seen            (make-hash-table :test #'eq))
          (item-copier     (projection--json-transformer))
          (metadata-copier (projection--json-transformer))
          (origins         (and lineage (projection-lineage-origins lineage)))
@@ -297,11 +298,11 @@ Callbacks must not mutate source objects, opaque metadata or LINEAGE."
         (projection--transform-correlations items repaired-output-p)
       ;; The identity-keyed remap and metadata tables cannot represent occurrences.
       ;; Reject repeated roots before callbacks rather than silently losing entries.
-      (let ((seen (make-hash-table :test #'eq)))
-        (dolist (item items)
-          (when (gethash item seen)
-            (error 'projection-error :reason ':duplicate-transform-root :item item))
-          (setf (gethash item seen) t)))
+      (dolist (item items)
+        (when (gethash item seen)
+          (error 'projection-error :reason ':duplicate-transform-root :item item))
+        (setf (gethash item seen) t))
+      (clrhash seen)
       (loop for item in items for position from 0
             for origin = (if origins (gethash item origins item) item)
             for prior = (and current (gethash origin current))
@@ -326,6 +327,9 @@ Callbacks must not mutate source objects, opaque metadata or LINEAGE."
                          (:retain
                           (values candidate t)))
                     (when kept-p
+                     (when (gethash copy seen)
+                       (error 'projection-error :reason ':duplicate-transform-root :item copy))
+                     (setf (gethash copy seen) t)
                       (push copy result)
                       (setf (gethash item remap) copy))
                     (push (list origin item copy kept-p) pending)

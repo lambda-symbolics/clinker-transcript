@@ -517,6 +517,30 @@
 
 (defun test-projection-transform-duplicate-roots ()
   "Reject occurrence-ambiguous roots before callbacks, preserving metadata and lineage."
+  (let* ((a       (user-message-item "a"))
+         (b       (user-message-item "b"))
+         (source  (make-projection :items (list a b)))
+         (lineage (make-projection-lineage))
+         (table   (projection-metadata-table source ':family)))
+    (setf (gethash a table) ':a (gethash b table) ':b)
+    (check (handler-case
+               (progn (projection-transform source :lineage lineage :item-function
+                                            (lambda (item position)
+                                              (declare (ignore item position))
+                                              (values :replace nil)))
+                      nil)
+             (projection-error (condition)
+               (eq (projection-error-reason condition) ':duplicate-transform-root)))
+           "two NIL replacements cannot share one metadata entry")
+    (check (every #'hash-table-p (projection-items (projection-transform source :lineage lineage)))
+           "result collisions leave lineage untouched")
+    (let ((result (projection-transform source :item-function
+                                        (lambda (item position)
+                                          (declare (ignore item))
+                                          (values (if (zerop position) :replace :drop) nil)))))
+      (check (and (equal (projection-items result) '(nil))
+                  (eq (gethash nil (projection-metadata-table result ':family)) ':a))
+             "a dropped item does not conflict with a retained NIL")))
   (let* ((item       (user-message-item "shared"))
          (source     (make-projection :items (list item item)))
          (lineage    (make-projection-lineage))
