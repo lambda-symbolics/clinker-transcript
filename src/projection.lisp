@@ -185,6 +185,37 @@ must not mutate their inputs. Dropped children are omitted."
                     (otherwise
                       (error 'projection-error :reason ':invalid-transform-action :item action))))))
 
+             (copy-spine (node callback)
+               ;; Only elements are JSON nodes. Keep suffixes in the same memo
+               ;; as ordinary lists, but never call the callback on a CDR.
+               (let ((copies  (if callback memo raw-memo))
+                     (busy    (if callback active raw-active))
+                     (pending nil)
+                     (tail    nil))
+                 (loop for cell = node then next
+                       for next = (rest cell)
+                       do (multiple-value-bind (head kept-p) (copy-node (first cell) callback)
+                            (push (cons cell (when kept-p (list head))) pending))
+                          (when (null next) (return))
+                          (unless (consp next)
+                            (error 'projection-error :reason ':invalid-json-list :item cell))
+                          (multiple-value-bind (copy present-p) (gethash next copies)
+                            (when present-p
+                              (setf tail copy)
+                              (return)))
+                          (when (gethash next busy)
+                            (error 'projection-error :reason ':cyclic-json :item next))
+                          (setf (gethash next busy) t))
+                 ;; Resolve drops from the end so aliases see the retained tail.
+                 (dolist (entry pending tail)
+                   (let ((source (first entry))
+                         (copy   (rest entry)))
+                     (when copy
+                       (setf (rest copy) tail
+                             tail        copy))
+                     (remhash source busy)
+                     (setf (gethash source copies) tail)))))
+
              (copy-value (node callback)
                (typecase node
                  (hash-table
@@ -198,13 +229,7 @@ must not mutate their inputs. Dropped children are omitted."
                  (string
                   (copy-seq node))
                  (cons
-                  (unless (listp (rest node))
-                    (error 'projection-error :reason ':invalid-json-list :item node))
-                  (multiple-value-bind (head kept-p) (copy-node (first node) callback)
-                    (let ((tail (copy-node (rest node) callback)))
-                      (unless (listp tail)
-                        (error 'projection-error :reason ':invalid-json-list :item node))
-                      (if kept-p (cons head tail) tail))))
+                  (copy-spine node callback))
                  (vector
                   (let ((children nil))
                     (map nil (lambda (child)

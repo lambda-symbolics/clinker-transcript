@@ -435,6 +435,28 @@
 
 (defun test-projection-transform-alias-boundaries ()
   "Keep literal replacements separate from transformed aliases and active ancestors."
+  (dolist (source '((1 nil 3) #(1 nil 3)))
+    (let* ((visits 0)
+           (copy   (transform-json source :node-function
+                                   (lambda (item)
+                                     (incf visits)
+                                     (if item :retain (values :replace :null))))))
+      (check (and (= visits 4) (equal (coerce copy 'list) '(1 :null 3)))
+             "list and vector callbacks see the root and only the three elements")))
+  (let* ((suffix (list 2 3))
+         (copy   (transform-json (vector (cons 1 suffix) suffix) :node-function
+                                 (lambda (item) (if (eql item 2) :drop :retain)))))
+    (check (and (equal (aref copy 0) '(1 3))
+                (eq (rest (aref copy 0)) (aref copy 1)))
+           "shared suffixes stay shared after dropping their first element"))
+  (let ((cycle (list 1 2)))
+    (setf (rest (last cycle)) cycle)
+    (dolist (source (list cycle '(1 2 . 3)))
+      (check (handler-case (progn (transform-json source) nil)
+               (projection-error () t))
+             "cyclic and improper list spines signal projection errors")))
+  (check (= (length (transform-json (make-list 30000))) 30000)
+         "long flat JSON lists require no nesting depth")
   (dolist (replacement-first-p '(nil t))
     (let* ((child   (json-object "text" "secret"))
            (wrapper (json-object "wrap" child))
